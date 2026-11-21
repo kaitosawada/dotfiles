@@ -10,40 +10,28 @@ let
   dsh = inputs.llm-agents.packages.${system}.dsh;
 
   # OpenCode Go subscription key, managed by `make edit-secrets`.
-  opencodeKeyFile = config.sops.secrets."opencode-api-key".path;
+  opencodeKeyFile = config.sops.secrets."opencode-go-api-key".path;
 
-  # Seeded into the web profile's user layer on the first switch only.
-  # Everything here stays editable from Settings -> Models in the Web UI.
+  # Same provider/model as machine-settings' em680 service. The opencode-go
+  # route comes from pi-ai's catalog, so only the credential reference is
+  # declared here.
   webProfilePatch = ''
-    # Seeded by programs/dsh.nix; edit freely afterwards.
+    # Written by programs/dsh.nix on every switch: edit this file, not the UI.
     - id: llm-pi-ai
+      name: "@deepseek-ai/dsh-llm-pi-ai"
       config:
         providers:
           opencode-go:
-            displayName: OpenCode Go
-            apiKeyEnv: OPENCODE_API_KEY
-            api: openai-completions
-            baseURL: https://opencode.ai/inference/go/openai/v1
-            models:
-              - id: deepseek-v4.1-flash
-                name: DeepSeek V4.1 Flash
-                contextWindow: 1000000
-                maxTokens: 384000
-                input:
-                  - text
-                  - image
-                reasoningEfforts:
-                  low: low
-                  high: high
-                  max: max
+            apiKeyEnv: OPENCODE_GO_API_KEY
     - id: agent-default-model
+      name: "@deepseek-ai/dsh-agent-default-model"
       config:
         provider: opencode-go
         model: deepseek-v4.1-flash
   '';
 in
 {
-  sops.secrets."opencode-api-key" = {
+  sops.secrets."opencode-go-api-key" = {
     sopsFile = ../secrets/home.yaml;
   };
 
@@ -52,20 +40,21 @@ in
       export EDITOR="nvim-minimal"
       export VISUAL="nvim-minimal"
 
-      if [ -z "''${OPENCODE_API_KEY:-}" ] && [ -r ${lib.escapeShellArg opencodeKeyFile} ]; then
-        OPENCODE_API_KEY=$(cat ${lib.escapeShellArg opencodeKeyFile})
-        export OPENCODE_API_KEY
+      if [ -z "''${OPENCODE_GO_API_KEY:-}" ] && [ -r ${lib.escapeShellArg opencodeKeyFile} ]; then
+        OPENCODE_GO_API_KEY=$(cat ${lib.escapeShellArg opencodeKeyFile})
+        export OPENCODE_GO_API_KEY
       fi
 
       exec ${lib.getExe dsh} "$@"
     '')
   ];
 
-  home.activation.dshSeedWebProfile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    patch="$HOME/.dsh/profiles/web/cordis.patch.yml"
-    if [ ! -e "$patch" ]; then
-      run mkdir -p "$(dirname "$patch")"
-      run install -m 0644 ${pkgs.writeText "dsh-web-cordis.patch.yml" webProfilePatch} "$patch"
-    fi
+  # Rewrite the web profile's user layer on every switch, like the em680
+  # service: the Nix file is the source of truth, so provider/model changes
+  # made in the Web UI are reverted here.
+  home.activation.dshWriteWebProfile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    profile="$HOME/.dsh/profiles/web"
+    run mkdir -p "$profile"
+    run install -m 0644 ${pkgs.writeText "dsh-web-cordis.patch.yml" webProfilePatch} "$profile/cordis.patch.yml"
   '';
 }
