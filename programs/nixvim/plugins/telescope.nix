@@ -144,7 +144,9 @@ in
           end,
         })
 
-        vim.api.nvim_create_autocmd("BufDelete", {
+        -- Telescopeのプロンプトはbufhidden=wipeのため、閉じるとBufWipeoutのみ
+        -- 発火してBufDeleteは来ない。両方で復元する。
+        vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
           buffer = args.buf,
           once = true,
           callback = function()
