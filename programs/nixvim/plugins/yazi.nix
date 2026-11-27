@@ -11,7 +11,7 @@
         "v"
       ];
       key = "-";
-      action = "<CMD>Yazi cwd<CR>";
+      action = "<CMD>Yazi<CR>";
       options = {
         desc = "Yazi: Open at cwd";
         noremap = true;
