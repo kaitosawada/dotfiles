@@ -2,3 +2,4 @@
   - nvimではskkeleton
   - claude codeではctrl-gでnvim編集
 - karabinar elementでjapanese_eisuu/kanaとskkeleton用のF7/F6を設定
+- karabiner.json は activation 時に ~/.config/karabiner/ へコピーされる（symlink ではないので Karabiner-Elements から編集可能）
