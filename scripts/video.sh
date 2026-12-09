@@ -1,11 +1,12 @@
 # Compress a video to H.264/AAC MP4 at or below a target size.
 #
-# Usage: video [-s FACTOR] <input> <max-mb> [output.mp4]
+# Usage: video [-s FACTOR] [-t RATE] <input> <max-mb> [output.mp4]
 
 usage() {
-  echo "使い方: video [-s 倍率] <入力> <最大MB> [出力.mp4]" >&2
+  echo "使い方: video [-s 倍率] [-t 速度] <入力> <最大MB> [出力.mp4]" >&2
   echo "  入力を H.264/AAC の MP4 に変換し、最大MBバイト以下に収めます。" >&2
   echo "  -s, --scale 倍率  解像度を倍率で拡大縮小します (例: 1/2, 0.5, 2)。" >&2
+  echo "  -t, --speed 速度  再生速度を倍率で変更します (例: 2 で2倍速)。" >&2
   echo "  出力省略時: 入力と同じ場所に <ファイル名>-<最大MB>mb.mp4。" >&2
   exit 2
 }
@@ -23,6 +24,7 @@ human_mb() {
 }
 
 scale=
+speed=
 positionals=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -35,6 +37,17 @@ while [[ $# -gt 0 ]]; do
       ;;
     -s=* | --scale=*)
       scale=${1#*=}
+      shift
+      ;;
+    -t | --speed)
+      if [[ $# -lt 2 ]]; then
+        usage
+      fi
+      speed=$2
+      shift 2
+      ;;
+    -t=* | --speed=*)
+      speed=${1#*=}
       shift
       ;;
     -h | --help)
@@ -76,6 +89,17 @@ if [[ -n "$scale" ]]; then
   scale_tag=s${scale//\//_}
 fi
 
+speed_val=
+speed_tag=
+if [[ -n "$speed" ]]; then
+  if ! awk -v f="$speed" 'BEGIN { exit !(f ~ /^[0-9]+(\.[0-9]+)?$/ && f > 0) }'; then
+    echo "video: invalid speed: $speed" >&2
+    exit 1
+  fi
+  speed_val=$speed
+  speed_tag=x${speed}
+fi
+
 if ! awk -v n="$max_mb" 'BEGIN { exit !(n ~ /^[0-9]+(\.[0-9]+)?$/ && n > 0) }'; then
   echo "video: max-mb must be a positive number" >&2
   exit 1
@@ -93,6 +117,9 @@ suffix=${max_mb}mb
 if [[ -n "$scale_tag" ]]; then
   suffix=${suffix}-${scale_tag}
 fi
+if [[ -n "$speed_tag" ]]; then
+  suffix=${suffix}-${speed_tag}
+fi
 output=${positionals[2]:-"$input_dir/${stem}-${suffix}.mp4"}
 
 if [[ -e "$output" && ! -f "$output" ]]; then
@@ -107,10 +134,25 @@ if [[ -z "$duration" || "$duration" == "N/A" ]]; then
   exit 1
 fi
 
+if [[ -n "$speed_val" ]]; then
+  duration=$(awk -v d="$duration" -v s="$speed_val" 'BEGIN { printf "%.6f", d / s }')
+fi
+
 height=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of default=noprint_wrappers=1:nokey=1 "$input")
 if [[ -z "$height" || "$height" == "N/A" ]]; then
   echo "video: no video stream in $input" >&2
   exit 1
+fi
+
+fps=
+if [[ -n "$speed_val" ]]; then
+  source_fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 "$input")
+  fps=$(awk -v f="$source_fps" -v s="$speed_val" 'BEGIN {
+    split(f, a, "/")
+    d = (a[2] == "" ? 1 : a[2] + 0)
+    if (a[1] + 0 <= 0 || d <= 0) exit
+    printf "%.6f", (a[1] + 0) / d * s
+  }')
 fi
 
 audio_idx=$(ffprobe -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 "$input" || true)
@@ -135,7 +177,7 @@ try_remux() {
   [[ "$s" -le "$target_bytes" ]]
 }
 
-if [[ -z "$scale_val" && "$current" -le "$target_bytes" ]] && try_remux; then
+if [[ -z "$scale_val" && -z "$speed_val" && "$current" -le "$target_bytes" ]] && try_remux; then
   mv -f "$tmpout" "$output"
   echo "Wrote $output ($(human_mb "$(file_size "$output")") MB, remux)"
   exit 0
@@ -158,22 +200,50 @@ video_k=$(awk -v target="$target_bytes" -v dur="$duration" -v ak="$audio_k" '
   }
 ')
 
-vf_args=()
-if [[ -n "$scale_val" ]]; then
-  vf_args=(-vf "scale=trunc(iw*${scale_val}/2)*2:trunc(ih*${scale_val}/2)*2")
-elif [[ "$video_k" -lt 400 && "$height" -gt 480 ]]; then
-  vf_args=(-vf "scale=-2:480")
-elif [[ "$video_k" -lt 800 && "$height" -gt 720 ]]; then
-  vf_args=(-vf "scale=-2:720")
+vf=()
+if [[ -n "$speed_val" ]]; then
+  vf+=("setpts=PTS/${speed_val}")
 fi
+if [[ -n "$scale_val" ]]; then
+  vf+=("scale=trunc(iw*${scale_val}/2)*2:trunc(ih*${scale_val}/2)*2")
+elif [[ "$video_k" -lt 400 && "$height" -gt 480 ]]; then
+  vf+=("scale=-2:480")
+elif [[ "$video_k" -lt 800 && "$height" -gt 720 ]]; then
+  vf+=("scale=-2:720")
+fi
+
+vf_args=()
+if [[ ${#vf[@]} -gt 0 ]]; then
+  vf_args=(-vf "$(
+    IFS=,
+    echo "${vf[*]}"
+  )")
+fi
+
+atempo_chain() {
+  awk -v r="$1" 'BEGIN {
+    while (r > 2) { printf "atempo=2,"; r = r / 2 }
+    while (r < 0.5) { printf "atempo=0.5,"; r = r * 2 }
+    printf "atempo=%.6f", r
+  }'
+}
 
 encode() {
   local vk=$1
   local buf=$((vk * 2))
   local audio_args=()
+  local af_args=()
+  local fps_args=()
+
+  if [[ -n "$fps" ]]; then
+    fps_args=(-r "$fps")
+  fi
 
   if [[ "$has_audio" -eq 1 ]]; then
-    audio_args=(-c:a aac -b:a "${audio_k}k" -ac 2)
+    if [[ -n "$speed_val" ]]; then
+      af_args=(-af "$(atempo_chain "$speed_val")")
+    fi
+    audio_args=(-c:a aac -b:a "${audio_k}k" -ac 2 "${af_args[@]}")
   else
     audio_args=(-an)
   fi
@@ -185,6 +255,7 @@ encode() {
     -b:v "${vk}k" -maxrate "${vk}k" -bufsize "${buf}k" \
     -pix_fmt yuv420p \
     "${vf_args[@]}" \
+    "${fps_args[@]}" \
     -pass 1 -passlogfile "$passlog" \
     -an -f null /dev/null
 
@@ -196,6 +267,7 @@ encode() {
     -pix_fmt yuv420p \
     -movflags +faststart \
     "${vf_args[@]}" \
+    "${fps_args[@]}" \
     -pass 2 -passlogfile "$passlog" \
     "${audio_args[@]}" \
     "$tmpout"
