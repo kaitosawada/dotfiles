@@ -21,11 +21,6 @@ in
   # See <https://github.com/nix-community/home-manager/blob/master/modules/programs/mise.nix>
   programs.mise = {
     enable = true;
-    # globalConfig = {
-    #   tools = {
-    #     "npm:vite-plus" = "latest";
-    #   };
-    # };
   };
 
   home = {
@@ -124,9 +119,6 @@ in
 
         # sentry (new CLI, via NUR)
         nur.repos.congee.sentry
-      ]
-      ++ lib.optionals isDarwin [
-        inputs.nix-vite-plus.packages.${system}.vp
       ]
       ++ lib.optionals (!isDarwin) [
         # wayland

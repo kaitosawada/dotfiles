@@ -177,26 +177,6 @@
         "type": "github"
       }
     },
-    "nix-vite-plus": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794796010,
-        "narHash": "sha256-jQ9ahfAr/i/XqWE1cV8BbKlZweOHh2Nz6Q6oKrKIC0U=",
-        "owner": "ryoppippi",
-        "repo": "nix-vite-plus",
-        "rev": "5f825cf351c6b55760de73dacf1ecc5baaf6e9b0",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ryoppippi",
-        "repo": "nix-vite-plus",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795249095,
@@ -294,7 +274,6 @@
         "home-manager": "home-manager",
         "llm-agents": "llm-agents",
         "nix-claude-code": "nix-claude-code",
-        "nix-vite-plus": "nix-vite-plus",
         "nixpkgs": "nixpkgs_2",
         "nixvim": "nixvim",
         "nur": "nur",
