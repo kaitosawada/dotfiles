@@ -132,7 +132,12 @@
               vim.notify("未対応OSです", vim.log.levels.ERROR)
             end
           else
-            vim.cmd("edit " .. vim.fn.fnameescape(target))
+            -- パーセントエンコーディングをデコードして開く
+            -- 例: [note](my%20note.md) -> "my note.md"
+            local path = target:gsub("%%(%x%x)", function(hex)
+              return string.char(tonumber(hex, 16))
+            end)
+            vim.cmd("edit " .. vim.fn.fnameescape(path))
           end
         end
       '';

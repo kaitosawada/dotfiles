@@ -71,5 +71,14 @@
         })
       end,
     })
+
+    -- gf: decode percent-encoded paths in markdown links so that
+    -- [note](my%20note.md) opens "my note.md".
+    vim.api.nvim_create_autocmd("FileType", {
+      pattern = "markdown",
+      callback = function()
+        vim.bo.includeexpr = "v:lua.vim.uri_decode(v:fname)"
+      end,
+    })
   '';
 }
