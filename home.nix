@@ -107,7 +107,6 @@ in
 
         # llm
         inputs.nix-claude-code.packages.${system}.claude
-        inputs.llm-agents.packages.${system}.codex
         github-copilot-cli
         openspec
 
