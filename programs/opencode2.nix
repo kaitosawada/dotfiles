@@ -56,6 +56,10 @@ let
           type = "remote";
           url = "https://mcp.sentry.dev/mcp";
         };
+        notion = {
+          type = "remote";
+          url = "https://mcp.notion.com/mcp";
+        };
       };
     };
     permissions = [
