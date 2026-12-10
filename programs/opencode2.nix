@@ -1,4 +1,6 @@
 {
+  config,
+  lib,
   pkgs,
   system,
   inputs,
@@ -30,6 +32,9 @@ let
     model = "opencode-go/deepseek-v4.1-flash";
     update = "disable";
     share = "manual";
+    websearch = {
+      provider = "exa";
+    };
     agents = {
       docs = {
         description = "Writes and edits documentation: README, design docs, guides, and comments. Use this agent whenever the work is documentation rather than implementation.";
@@ -107,11 +112,22 @@ let
     };
   };
   opencode2 = inputs.llm-agents.packages.${system}.opencode2;
+  exaKeyFile = config.sops.secrets."exa-api-key".path;
 in
 {
+  sops.secrets."exa-api-key" = {
+    sopsFile = ../secrets/home.yaml;
+  };
+
   home.packages = [
     (pkgs.writeShellScriptBin "opencode2" ''
       export EDITOR="nvim-minimal"
+
+      if [ -z "''${EXA_API_KEY:-}" ] && [ -r ${lib.escapeShellArg exaKeyFile} ]; then
+        EXA_API_KEY=$(cat ${lib.escapeShellArg exaKeyFile})
+        export EXA_API_KEY
+      fi
+
       exec ${opencode2}/bin/opencode2 "$@"
     '')
   ];
