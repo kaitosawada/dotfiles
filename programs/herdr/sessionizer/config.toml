@@ -12,7 +12,7 @@ focus = "nvim"
 label = "dev"
 
 # Mirrors scripts/switch-project.sh herdr-apply-layout:
-# left cursor-agent (40%) | right nvim (70%) over two empty panes (30%)
+# left claude (40%) | right nvim (70%) over two empty panes (30%)
 # herdr --ratio is the share the *source* pane keeps (not the new pane).
 # Sessionizer docs say "new pane share" but herdr CLI keeps the source share.
 [[tabs.dev.panes]]

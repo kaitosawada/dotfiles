@@ -6,9 +6,7 @@
     ./bash.nix
     ./bat.nix
     ./colima.nix
-    ./cursor-agent.nix
     # ./direnv.nix
-    ./dsh.nix
     ./forgejo.nix
     ./fzf.nix
     ./gh.nix
@@ -23,7 +21,6 @@
     ./lsd.nix
     # ./notmuch.nix
     ./nvim-minimal.nix
-    # ./omp.nix
     ./opencode2.nix
     ./rclone.nix
     ./skills.nix
