@@ -80,6 +80,15 @@ in
           ];
           text = builtins.readFile ./scripts/ci-status.sh;
         })
+        (writeShellApplication {
+          name = "fj-logs";
+          runtimeInputs = [
+            coreutils
+            curl
+            jq
+          ];
+          text = builtins.readFile ./scripts/fj-logs.sh;
+        })
         imagemagick
         tree-sitter # for nixvim swift grammar
         ni # @antfu/ni
