@@ -119,27 +119,7 @@ let
       ];
     };
   };
-  # llm-agents の hashes.json はまだ 2.5.0 のため、upstream が追従するまで
-  # 同じ形式で 2.5.1 のバージョンとハッシュを上書きする。
-  opencode2Platforms = {
-    aarch64-darwin = "darwin-arm64";
-    aarch64-linux = "linux-arm64";
-    x86_64-linux = "linux-x64";
-  };
-  opencode2Version = "2.5.1";
-  opencode2Hashes = {
-    aarch64-darwin = "sha256-/sa675IrN84Ob5uLwB+hWnRQkaxMp4DS7d4ZFzBw6kc=";
-    aarch64-linux = "sha256-ydQUJVOesl1VJw75erjqJCdfUz000usIznEB+0EgexQ=";
-    x86_64-linux = "sha256-FhnSJyoUMbL+NASmMNkWs1iXmvJN6Qix7fAQSPhJ4wg=";
-  };
-  opencode2Platform = opencode2Platforms.${system};
-  opencode2 = inputs.llm-agents.packages.${system}.opencode2.overrideAttrs (_: {
-    version = opencode2Version;
-    src = pkgs.fetchurl {
-      url = "https://registry.npmjs.org/@opencode/cli-${opencode2Platform}/-/cli-${opencode2Platform}-${opencode2Version}.tgz";
-      hash = opencode2Hashes.${system};
-    };
-  });
+  opencode2 = inputs.llm-agents.packages.${system}.opencode2;
   exaKeyFile = config.sops.secrets."exa-api-key".path;
 in
 {
