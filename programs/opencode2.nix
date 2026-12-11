@@ -56,14 +56,14 @@ let
           type = "remote";
           url = "https://mcp.sentry.dev/mcp";
         };
-        notion = {
-          type = "remote";
-          url = "https://mcp.notion.com/mcp";
-        };
-        google-drive = {
-          type = "remote";
-          url = "https://drivemcp.googleapis.com/mcp/v1";
-        };
+        # notion = {
+        #   type = "remote";
+        #   url = "https://mcp.notion.com/mcp";
+        # };
+        # google-drive = {
+        #   type = "remote";
+        #   url = "https://drivemcp.googleapis.com/mcp/v1";
+        # };
       };
     };
     permissions = [
