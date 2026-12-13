@@ -1,13 +1,15 @@
-# Compress a video to H.264/AAC MP4 at or below a target size.
+# Compress a video to H.264/AAC MP4 at or below a target size,
+# or encode the X (Twitter) high-quality upload preset.
 #
-# Usage: video [-s FACTOR] [-t RATE] <input> <max-mb> [output.mp4]
+# Usage: video [-s FACTOR] [-t RATE] <input> <max-mb|x> [output.mp4]
 
 usage() {
-  echo "使い方: video [-s 倍率] [-t 速度] <入力> <最大MB> [出力.mp4]" >&2
+  echo "使い方: video [-s 倍率] [-t 速度] <入力> <最大MB|x> [出力.mp4]" >&2
   echo "  入力を H.264/AAC の MP4 に変換し、最大MBバイト以下に収めます。" >&2
+  echo "  最大MB の代わりに x を指定すると、X (Twitter) 向けの高画質プリセットで出力します。" >&2
   echo "  -s, --scale 倍率  解像度を倍率で拡大縮小します (例: 1/2, 0.5, 2)。" >&2
   echo "  -t, --speed 速度  再生速度を倍率で変更します (例: 2 で2倍速)。" >&2
-  echo "  出力省略時: 入力と同じ場所に <ファイル名>-<最大MB>mb.mp4。" >&2
+  echo "  出力省略時: 入力と同じ場所に <ファイル名>-<最大MB>mb.mp4 (x の場合は <ファイル名>-x.mp4)。" >&2
   exit 2
 }
 
@@ -67,12 +69,19 @@ done
 if [[ ${#positionals[@]} -lt 1 ]]; then
   usage
 fi
-if [[ ${#positionals[@]} -lt 2 ]]; then
-  usage
-fi
 
 input=${positionals[0]}
-max_mb=${positionals[1]}
+max_mb=${positionals[1]:-}
+xmode=0
+case "$max_mb" in
+  x | X | twitter | x-twitter)
+    xmode=1
+    max_mb=
+    ;;
+esac
+if [[ "$xmode" -eq 0 && -z "$max_mb" ]]; then
+  usage
+fi
 
 scale_val=
 scale_tag=
@@ -100,7 +109,7 @@ if [[ -n "$speed" ]]; then
   speed_tag=x${speed}
 fi
 
-if ! awk -v n="$max_mb" 'BEGIN { exit !(n ~ /^[0-9]+(\.[0-9]+)?$/ && n > 0) }'; then
+if [[ "$xmode" -eq 0 ]] && ! awk -v n="$max_mb" 'BEGIN { exit !(n ~ /^[0-9]+(\.[0-9]+)?$/ && n > 0) }'; then
   echo "video: max-mb must be a positive number" >&2
   exit 1
 fi
@@ -113,7 +122,11 @@ fi
 stem=${input##*/}
 stem=${stem%.*}
 input_dir=$(dirname "$input")
-suffix=${max_mb}mb
+if [[ "$xmode" -eq 1 ]]; then
+  suffix=x
+else
+  suffix=${max_mb}mb
+fi
 if [[ -n "$scale_tag" ]]; then
   suffix=${suffix}-${scale_tag}
 fi
@@ -144,16 +157,26 @@ if [[ -z "$height" || "$height" == "N/A" ]]; then
   exit 1
 fi
 
+source_fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 "$input")
+fps_rate=$(awk -v f="$source_fps" 'BEGIN {
+  split(f, a, "/")
+  d = (a[2] == "" ? 1 : a[2] + 0)
+  if (a[1] + 0 <= 0 || d <= 0) exit
+  printf "%.3f", (a[1] + 0) / d
+}')
+
 fps=
-if [[ -n "$speed_val" ]]; then
-  source_fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 "$input")
-  fps=$(awk -v f="$source_fps" -v s="$speed_val" 'BEGIN {
-    split(f, a, "/")
-    d = (a[2] == "" ? 1 : a[2] + 0)
-    if (a[1] + 0 <= 0 || d <= 0) exit
-    printf "%.6f", (a[1] + 0) / d * s
-  }')
+if [[ -n "$speed_val" && -n "$fps_rate" ]]; then
+  fps=$(awk -v f="$fps_rate" -v s="$speed_val" 'BEGIN { printf "%.6f", f * s }')
 fi
+
+is_hdr=0
+transfer=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_transfer -of default=noprint_wrappers=1:nokey=1 "$input")
+case "$transfer" in
+  smpte2084 | arib-std-b67)
+    is_hdr=1
+    ;;
+esac
 
 audio_idx=$(ffprobe -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 "$input" || true)
 has_audio=0
@@ -272,6 +295,104 @@ encode() {
     "${audio_args[@]}" \
     "$tmpout"
 }
+
+# X (Twitter) 高画質プリセット。
+# 仕様: https://developer.x.com/en/docs/x-api/media/quickstart/media-upload (2026時点)
+#   MP4 / H.264 High / yuv420p / progressive / closed GOP / AAC-LC stereo
+#   最大 512MB, 無課金は 140 秒まで, 1080p で 6-10 Mbps が画質のスイートスポット
+x_encode() {
+  local max_bytes=$((512 * 1024 * 1024))
+  local max_seconds=140
+  local rate gop vf_list=()
+
+  if [[ "$is_hdr" -eq 1 ]]; then
+    echo "video: HDR 入力を SDR (bt709) にトーンマップします" >&2
+    vf_list+=("zscale=t=linear:npl=100")
+    vf_list+=("format=gbrpf32le")
+    vf_list+=("zscale=p=bt709")
+    vf_list+=("tonemap=tonemap=hable:desat=0")
+    vf_list+=("zscale=t=bt709:m=bt709:r=tv")
+  fi
+  if [[ -n "$speed_val" ]]; then
+    vf_list+=("setpts=PTS/${speed_val}")
+  fi
+  if [[ -n "$scale_val" ]]; then
+    vf_list+=("scale=trunc(iw*${scale_val}/2)*2:trunc(ih*${scale_val}/2)*2")
+  fi
+  # 拡大はせず、X の上限 (横 1920x1200 / 縦 1200x1920) に収める。
+  # iw/ih は回転メタデータ適用後のフレームサイズなので、縦動画も正しく判定できる。
+  vf_list+=("scale='if(gte(iw,ih),min(iw,1920),min(iw,1200))':'if(gte(iw,ih),min(ih,1200),min(ih,1920))':force_original_aspect_ratio=decrease")
+  vf_list+=("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+  vf_list+=("setsar=1")
+
+  if [[ -n "$fps_rate" ]]; then
+    rate=$(awk -v f="$fps_rate" -v s="${speed_val:-1}" 'BEGIN {
+      r = f * s
+      if (r > 60) r = 60
+      if (r < 1) r = 1
+      printf "%.3f", r
+    }')
+  else
+    rate=30
+  fi
+  # CFR に正規化 (X は固定フレームレートを要求)
+  vf_list+=("fps=${rate}")
+  vf_list+=("format=yuv420p")
+  gop=$(awk -v r="$rate" 'BEGIN { g = int(r * 2 + 0.5); if (g < 1) g = 1; printf "%d", g }')
+
+  local vf_arg
+  vf_arg=$(
+    IFS=,
+    echo "${vf_list[*]}"
+  )
+
+  local audio_args=()
+  if [[ "$has_audio" -eq 1 ]]; then
+    audio_args=(-c:a aac -b:a 192k -ar 48000 -ac 2)
+    if [[ -n "$speed_val" ]]; then
+      audio_args+=(-af "$(atempo_chain "$speed_val")")
+    fi
+  else
+    audio_args=(-an)
+  fi
+
+  echo "video: X (Twitter) 向けにエンコード中 (CRF 19, 上限 10 Mbps)" >&2
+  ffmpeg -y -hide_banner -loglevel error -stats \
+    -i "$input" \
+    -vf "$vf_arg" \
+    -c:v libx264 -preset slow -profile:v high -level:v 4.2 \
+    -crf 19 -maxrate 10M -bufsize 20M \
+    -pix_fmt yuv420p \
+    -g "$gop" -keyint_min "$gop" -sc_threshold 0 -flags +cgop \
+    -x264-params "colorprim=bt709:transfer=bt709:colormatrix=bt709" \
+    -color_range tv \
+    "${audio_args[@]}" \
+    -movflags +faststart \
+    "$tmpout"
+
+  local out_size out_dims out_rate out_kbps
+  out_size=$(file_size "$tmpout")
+  if [[ "$out_size" -gt "$max_bytes" ]]; then
+    echo "video: $(human_mb "$out_size") MB は X の上限 512MB を超えています。-t で速度を上げるか -s で縮小してください。" >&2
+    exit 1
+  fi
+
+  out_dims=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$tmpout")
+  out_rate=$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of default=noprint_wrappers=1:nokey=1 "$tmpout")
+  out_kbps=$(awk -v s="$out_size" -v d="$duration" 'BEGIN { if (d > 0) printf "%.0f", s * 8 / d / 1000 }')
+
+  if awk -v d="$duration" -v m="$max_seconds" 'BEGIN { exit !(d > m) }'; then
+    echo "video: $(printf '%.0f' "$duration") 秒は無課金アカウントの上限 140 秒を超えています (X Premium なら投稿可)。" >&2
+  fi
+
+  mv -f "$tmpout" "$output"
+  echo "Wrote $output (${out_dims}, ${out_rate} fps, $(human_mb "$out_size") MB, ${out_kbps} kbps, $(printf '%.1f' "$duration") 秒)"
+}
+
+if [[ "$xmode" -eq 1 ]]; then
+  x_encode
+  exit 0
+fi
 
 attempt=1
 max_attempts=3
