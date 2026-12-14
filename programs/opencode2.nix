@@ -64,6 +64,10 @@ let
         #   type = "remote";
         #   url = "https://drivemcp.googleapis.com/mcp/v1";
         # };
+        obsidian = {
+          type = "remote";
+          url = "https://obsidian-mcp.ozonehl.dev/mcp";
+        };
       };
     };
     permissions = [
