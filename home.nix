@@ -152,7 +152,7 @@ in
       zk = "zellij kill-all-sessions";
       d = "gh dash";
       unlock = "bw unlock --raw > ~/.bw_session";
-      oc = "opencode2";
+      oc = "opencode2 --server opencode.teinei.life";
       opencode = "opencode2";
     };
   };

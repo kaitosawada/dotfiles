@@ -125,9 +125,14 @@ let
   };
   opencode2 = inputs.llm-agents.packages.${system}.opencode2;
   exaKeyFile = config.sops.secrets."exa-api-key".path;
+  opencodePasswordFile = config.sops.secrets."opencode-password".path;
 in
 {
   sops.secrets."exa-api-key" = {
+    sopsFile = ../secrets/home.yaml;
+  };
+
+  sops.secrets."opencode-password" = {
     sopsFile = ../secrets/home.yaml;
   };
 
@@ -138,6 +143,11 @@ in
       if [ -z "''${EXA_API_KEY:-}" ] && [ -r ${lib.escapeShellArg exaKeyFile} ]; then
         EXA_API_KEY=$(cat ${lib.escapeShellArg exaKeyFile})
         export EXA_API_KEY
+      fi
+
+      if [ -z "''${OPENCODE_PASSWORD:-}" ] && [ -r ${lib.escapeShellArg opencodePasswordFile} ]; then
+        OPENCODE_PASSWORD=$(cat ${lib.escapeShellArg opencodePasswordFile})
+        export OPENCODE_PASSWORD
       fi
 
       exec ${opencode2}/bin/opencode2 "$@"
